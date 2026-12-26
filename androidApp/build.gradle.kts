@@ -57,7 +57,6 @@ dependencies {
     implementation("io.ktor:ktor-client-core:$ktorVersion")
 
     //test
-    implementation("androidx.test.ext:junit:1.1.5")
     testImplementation("junit:junit:4.13.2")
     testImplementation("io.mockk:mockk:1.13.8")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")
