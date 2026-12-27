@@ -160,6 +160,7 @@
     /* Begin PBXShellScriptBuildPhase section */
     		7555FFB5242A651A00829871 /* ShellScript */ = {
     			isa = PBXShellScriptBuildPhase;
+				alwaysOutOfDate = 1;
     			buildActionMask = 2147483647;
     			files = (
     			);
@@ -173,7 +174,7 @@
     			);
     			runOnlyForDeploymentPostprocessing = 0;
     			shellPath = /bin/sh;
-    			shellScript = "cd \"$SRCROOT/..\"\n./gradlew :lib:embedAndSignAppleFrameworkForXcode\n";
+				shellScript = "set -e\ncd \"$SRCROOT/..\"\n./gradlew :lib:basic:embedAndSignAppleFrameworkForXcode\n";
     		};
     /* End PBXShellScriptBuildPhase section */
 
@@ -241,7 +242,7 @@
     				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
     				GCC_WARN_UNUSED_FUNCTION = YES;
     				GCC_WARN_UNUSED_VARIABLE = YES;
-    				IPHONEOS_DEPLOYMENT_TARGET = 14.1;
+					IPHONEOS_DEPLOYMENT_TARGET = 15.0;
     				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
     				MTL_FAST_MATH = YES;
     				ONLY_ACTIVE_ARCH = YES;
@@ -296,7 +297,7 @@
     				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
     				GCC_WARN_UNUSED_FUNCTION = YES;
     				GCC_WARN_UNUSED_VARIABLE = YES;
-    				IPHONEOS_DEPLOYMENT_TARGET = 14.1;
+					IPHONEOS_DEPLOYMENT_TARGET = 15.0;
     				MTL_ENABLE_DEBUG_INFO = NO;
     				MTL_FAST_MATH = YES;
     				SDKROOT = iphoneos;
@@ -315,7 +316,7 @@
     				ENABLE_PREVIEWS = YES;
     				FRAMEWORK_SEARCH_PATHS = (
     					"$(inherited)",
-					"$(SRCROOT)/../lib/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"
+					"$(SRCROOT)/../lib/basic/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"
 				);
     				INFOPLIST_FILE = iosApp/Info.plist;
     				LD_RUNPATH_SEARCH_PATHS = (
@@ -325,7 +326,7 @@
     				OTHER_LDFLAGS = (
     					"$(inherited)",
     					"-framework",
-    					lib,
+						basic,
     				);
     				PRODUCT_BUNDLE_IDENTIFIER = orgIdentifier.iosApp;
     				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -343,7 +344,7 @@
     				ENABLE_PREVIEWS = YES;
     				FRAMEWORK_SEARCH_PATHS = (
     					"$(inherited)",
-    					"$(SRCROOT)/../lib/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"
+						"$(SRCROOT)/../lib/basic/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"
     				);
     				INFOPLIST_FILE = iosApp/Info.plist;
     				LD_RUNPATH_SEARCH_PATHS = (
@@ -353,7 +354,7 @@
     				OTHER_LDFLAGS = (
     					"$(inherited)",
     					"-framework",
-    					lib,
+						basic,
     				);
     				PRODUCT_BUNDLE_IDENTIFIER = orgIdentifier.iosApp;
     				PRODUCT_NAME = "$(TARGET_NAME)";

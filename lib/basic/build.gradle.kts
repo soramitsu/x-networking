@@ -1,9 +1,16 @@
+import app.cash.sqldelight.gradle.GenerateSchemaTask
+import app.cash.sqldelight.gradle.SqlDelightCompilationUnitImpl
+import app.cash.sqldelight.gradle.SqlDelightDatabaseOptionsImpl
+import app.cash.sqldelight.gradle.SqlDelightSourceFolderImpl
+import app.cash.sqldelight.gradle.SqlDelightTask
+import app.cash.sqldelight.gradle.SqlDelightWorkerTask
+import app.cash.sqldelight.gradle.VerifyMigrationTask
 import org.jetbrains.kotlin.gradle.plugin.mpp.apple.XCFramework
 
 plugins {
     kotlin("multiplatform")
-    id("com.android.library")
-    id("com.squareup.sqldelight")
+    id("com.android.kotlin.multiplatform.library")
+    id("com.android.lint")
     id("maven-publish")
     kotlin("plugin.serialization")
 }
@@ -14,17 +21,6 @@ group = "jp.co.soramitsu.xnetworking"
 version = libVersion
 
 publishing {
-    publications {
-        register<MavenPublication>("release") {
-            groupId = "jp.co.soramitsu.xnetworking"
-            artifactId = "basic"
-            version = libVersion
-
-            afterEvaluate {
-                from(components["release"])
-            }
-        }
-    }
     repositories {
         maven {
             name = "scnRepo"
@@ -48,20 +44,33 @@ val sqlDelightVersion = providers.gradleProperty("sqlDelightVersion").get()
 @OptIn(org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class)
 kotlin {
     applyDefaultHierarchyTemplate()
+    compilerOptions {
+        freeCompilerArgs.add("-Xexpect-actual-classes")
+    }
     val xcf = XCFramework()
 
-    androidTarget {
+    android {
+        namespace = "jp.co.soramitsu.xnetworking.basic"
+        compileSdk {
+            version = release(37) {
+                minorApiLevel = 1
+            }
+        }
+        minSdk = 26
+        withHostTest {}
         compilerOptions {
             jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_1_8)
         }
-        publishLibraryVariants("debug", "release")
     }
 
-    listOf(
-        iosX64(),
-        iosArm64(),
-        iosSimulatorArm64()
-    ).forEach {
+    // Match the simulator to the host. Release jobs can also request a universal XCFramework.
+    val universal = providers.gradleProperty("universalIos").map(String::toBoolean).getOrElse(false)
+    val intel = System.getProperty("os.arch") in setOf("x86_64", "amd64")
+    buildList {
+        add(iosArm64())
+        if (intel || universal) add(iosX64())
+        if (!intel || universal) add(iosSimulatorArm64())
+    }.forEach {
         it.binaries.framework {
             baseName = "basic"
             xcf.add(this)
@@ -80,12 +89,10 @@ kotlin {
 
                 implementation("io.ktor:ktor-client-core:$ktorVersion")
                 implementation("io.ktor:ktor-serialization-kotlinx-json:$ktorVersion")
-                //implementation("io.ktor:ktor-client-json:$ktorVersion")
                 implementation("io.ktor:ktor-client-content-negotiation:$ktorVersion")
                 implementation("io.ktor:ktor-client-logging:$ktorVersion")
 
-                //implementation("com.ionspin.kotlin:bignum:0.3.6")
-                implementation("com.squareup.sqldelight:runtime:$sqlDelightVersion")
+                api("app.cash.sqldelight:runtime:$sqlDelightVersion")
             }
         }
         named("commonTest") {
@@ -99,51 +106,83 @@ kotlin {
             dependencies {
                 implementation("io.ktor:ktor-client-okhttp:$ktorVersion")
                 implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:$coroutineVersion")
-                implementation("com.squareup.sqldelight:android-driver:$sqlDelightVersion")
+                implementation("app.cash.sqldelight:android-driver:$sqlDelightVersion")
             }
         }
 
         named("iosMain") {
             dependencies {
                 implementation("io.ktor:ktor-client-darwin:$ktorVersion")
-                implementation("com.squareup.sqldelight:native-driver:$sqlDelightVersion")
+                implementation("app.cash.sqldelight:native-driver:$sqlDelightVersion")
             }
         }
     }
-
-    tasks.register("testClasses")
 }
 
-sqldelight {
-    database("SoraHistoryDatabase") {
-        packageName = "jp.co.soramitsu.xnetworking.db"
-        schemaOutputDirectory = file("src/commonMain/sqldelight/databases")
+// SQLDelight 2.4.1's database DSL still uses Configuration.setVisible.
+// Use its compiler and migration tasks with a resolvable tool classpath.
+val sqlTools = configurations.dependencyScope("sqlTools")
+val sqlClasspath = configurations.resolvable("sqlClasspath") {
+    extendsFrom(sqlTools.get())
+}
+dependencies {
+    listOf("compiler-env", "migration-env", "sqlite-3-18-dialect").forEach { tool ->
+        add(sqlTools.name, "app.cash.sqldelight:$tool:$sqlDelightVersion")
     }
 }
 
-android {
-    namespace = "jp.co.soramitsu.xnetworking.basic"
-    compileSdk {
-        version = release(37) {
-            minorApiLevel = 1
-        }
-    }
-    defaultConfig {
-        minSdk = 26
-    }
-    buildTypes {
-        release {
-            isMinifyEnabled = false
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
-        }
-    }
-    publishing {
-        singleVariant("release") {
-            withSourcesJar()
-            withJavadocJar()
-        }
-    }
+val sqlSources = layout.projectDirectory.dir("src/commonMain/sqldelight")
+val sqlOutput = layout.buildDirectory.dir("generated/sqldelight/code/SoraHistoryDatabase/commonMain")
+val databaseOptions = SqlDelightDatabaseOptionsImpl(
+    packageName = "jp.co.soramitsu.xnetworking.db",
+    className = "SoraHistoryDatabase",
+    dependencies = emptyList()
+)
+val historyUnit = SqlDelightCompilationUnitImpl(
+    name = "commonMain",
+    sourceFolders = setOf(SqlDelightSourceFolderImpl(sqlSources.asFile)),
+    outputDirectoryFile = sqlOutput.get().asFile
+)
+
+fun SqlDelightWorkerTask.historyInputs() {
+    group = "sqldelight"
+    source(sqlSources)
+    include("**/*.sq", "**/*.sqm")
+    options.set(databaseOptions)
+    compilationUnit.set(historyUnit)
+    classpath.from(sqlClasspath)
+}
+
+val historySources = tasks.register<SqlDelightTask>("generateCommonMainSoraHistoryDatabaseInterface") {
+    historyInputs()
+    projectName.set(project.name)
+    outputDirectory.set(sqlOutput)
+    verifyMigrations.set(true)
+}
+kotlin.sourceSets.named("commonMain") {
+    kotlin.srcDir(historySources.flatMap { it.outputDirectory })
+}
+tasks.register("generateSqlDelightInterface") {
+    dependsOn(historySources)
+}
+
+val verifyHistory = tasks.register<VerifyMigrationTask>("verifyCommonMainSoraHistoryDatabaseMigration") {
+    historyInputs()
+    projectName.set(project.name)
+    include("**/*.db")
+    workingDirectory.set(layout.buildDirectory.dir("sqldelight/migration_verification/history"))
+    verifyMigrations.set(true)
+    verifyDefinitions.set(true)
+}
+tasks.register("verifySqlDelightMigration") {
+    dependsOn(verifyHistory)
+}
+tasks.named("check") {
+    dependsOn(verifyHistory)
+}
+tasks.register<GenerateSchemaTask>("generateCommonMainSoraHistoryDatabaseSchema") {
+    historyInputs()
+    projectName.set(project.name)
+    outputDirectory.set(sqlSources.dir("databases"))
+    verifyMigrations.set(true)
 }

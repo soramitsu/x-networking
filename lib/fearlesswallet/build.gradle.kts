@@ -2,7 +2,8 @@ import org.jetbrains.kotlin.gradle.plugin.mpp.apple.XCFramework
 
 plugins {
     kotlin("multiplatform")
-    id("com.android.library")
+    id("com.android.kotlin.multiplatform.library")
+    id("com.android.lint")
     id("maven-publish")
     kotlin("plugin.serialization")
 }
@@ -13,17 +14,6 @@ group = "jp.co.soramitsu.xnetworking"
 version = libVersion
 
 publishing {
-    publications {
-        register<MavenPublication>("release") {
-            groupId = "jp.co.soramitsu.xnetworking"
-            artifactId = "fearlesswallet"
-            version = libVersion
-
-            afterEvaluate {
-                from(components["release"])
-            }
-        }
-    }
     repositories {
         maven {
             name = "scnRepo"
@@ -42,29 +32,41 @@ publishing {
 
 val coroutineVersion = providers.gradleProperty("coroutineVersion").get()
 val ktorVersion = providers.gradleProperty("ktorVersion").get()
-val sqlDelightVersion = providers.gradleProperty("sqlDelightVersion").get()
 
 @OptIn(org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class)
 kotlin {
     applyDefaultHierarchyTemplate()
+    compilerOptions {
+        freeCompilerArgs.add("-Xexpect-actual-classes")
+    }
     val xcf = XCFramework()
 
-    androidTarget {
+    android {
+        namespace = "jp.co.soramitsu.xnetworking.fearlesswallet"
+        compileSdk {
+            version = release(37) {
+                minorApiLevel = 1
+            }
+        }
+        minSdk = 26
+        withHostTest {}
         compilerOptions {
             jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_1_8)
         }
-        publishLibraryVariants("debug", "release")
     }
 
-    listOf(
-        iosX64(),
-        iosArm64(),
-        iosSimulatorArm64()
-    ).forEach {
+    // Match the simulator to the host. Release jobs can also request a universal XCFramework.
+    val universal = providers.gradleProperty("universalIos").map(String::toBoolean).getOrElse(false)
+    val intel = System.getProperty("os.arch") in setOf("x86_64", "amd64")
+    buildList {
+        add(iosArm64())
+        if (intel || universal) add(iosX64())
+        if (!intel || universal) add(iosSimulatorArm64())
+    }.forEach {
         it.binaries.framework {
             baseName = "fearlesswallet"
             xcf.add(this)
-            export(project(":lib:basic"))
+            export(project.dependencies.project(":lib:basic"))
         }
         it.binaries.all {
             linkerOpts("-lsqlite3")
@@ -74,20 +76,15 @@ kotlin {
     sourceSets {
         named("commonMain") {
             dependencies {
-                api(project(":lib:basic"))
+                api(project.dependencies.project(":lib:basic"))
                 implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
 
                 implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:$coroutineVersion")
 
                 implementation("io.ktor:ktor-client-core:$ktorVersion")
                 implementation("io.ktor:ktor-serialization-kotlinx-json:$ktorVersion")
-                //implementation("io.ktor:ktor-client-json:$ktorVersion")
                 implementation("io.ktor:ktor-client-content-negotiation:$ktorVersion")
                 implementation("io.ktor:ktor-client-logging:$ktorVersion")
-
-                //implementation("com.ionspin.kotlin:bignum:0.3.6")
-                implementation("com.squareup.sqldelight:runtime:$sqlDelightVersion")
-
             }
         }
         named("commonTest") {
@@ -101,44 +98,13 @@ kotlin {
             dependencies {
                 implementation("io.ktor:ktor-client-okhttp:$ktorVersion")
                 implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:$coroutineVersion")
-                implementation("com.squareup.sqldelight:android-driver:$sqlDelightVersion")
             }
         }
 
         named("iosMain") {
             dependencies {
                 implementation("io.ktor:ktor-client-darwin:$ktorVersion")
-                implementation("com.squareup.sqldelight:native-driver:$sqlDelightVersion")
             }
-        }
-    }
-
-    tasks.register("testClasses")
-}
-
-android {
-    namespace = "jp.co.soramitsu.xnetworking.fearlesswallet"
-    compileSdk {
-        version = release(37) {
-            minorApiLevel = 1
-        }
-    }
-    defaultConfig {
-        minSdk = 26
-    }
-    buildTypes {
-        release {
-            isMinifyEnabled = false
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
-        }
-    }
-    publishing {
-        singleVariant("release") {
-            withSourcesJar()
-            withJavadocJar()
         }
     }
 }

@@ -4,18 +4,58 @@ Designing a Better World Through Decentralized Technologies
 ## Android verification
 
 Use JDK 17 and set `ANDROID_HOME` to an Android SDK with Build Tools
-36.0.0 and platform `platforms;android-37.1`. The Compose dependencies
-need API 37.1 at compile time. The minimum device API remains 26.
+36.0.0, NDK 30.0.16248370 and platform `platforms;android-37.1`.
+Compose requires API 37.1 at compile time. The minimum device API remains 26.
 
-From the project root, run the same checks for the sample and the three
-libraries.
+From the project root, verify the three libraries and both sample builds.
 
 ```sh
-./gradlew test assembleDebug assembleRelease lintDebug lintVitalRelease
+./gradlew --warning-mode all testAndroidHostTest bundleAndroidMainAar verifySqlDelightMigration \
+  :androidApp:assembleDebug :androidApp:assembleRelease :androidApp:lintDebug \
+  :androidApp:lintVitalRelease :lib:basic:lintAndroidMain \
+  :lib:fearlesswallet:lintAndroidMain :lib:sorawallet:lintAndroidMain
 ```
 
-The build retains the Android debug and release variants for the
-multiplatform libraries. Before migrating the Android Gradle plugin to
-10, migrate the Android targets and check the publication tasks used by
-the shared Jenkins pipeline. The verification command above does not
-publish packages.
+The [Android KMP plugin](https://developer.android.com/kotlin/multiplatform/plugin)
+builds one Android library variant per module. Both sample build types use
+that variant. The previous Debug and Release library unit-test tasks are
+now `testAndroidHostTest`. The Android artifacts keep the coordinates
+`jp.co.soramitsu.xnetworking:<module>-android`. Consumers of the separate
+`-android-debug` artifacts should use `-android`. Generate and inspect
+the POM files locally with `./gradlew generatePomFileForAndroidPublication`.
+
+## History storage
+
+Kotlin 2.5 needs newer Kotlin/Native libraries than those shipped with
+SQLDelight 1.5. Recompile clients that use Basic’s driver or generated
+queries against SQLDelight 2.4.1. Import `app.cash.sqldelight.db.SqlDriver`
+for the return type of `DatabaseDriverFactory.createDriver()`. The existing
+`historyDatabase.db` name, schema and migration are unchanged. Use a new
+library version for distribution because these database APIs changed.
+
+Basic registers SQLDelight’s compiler and migration tasks directly. When
+upgrading SQLDelight, keep the plugin and runtime versions aligned and
+run `generateSqlDelightInterface` and `verifySqlDelightMigration` together.
+The empty `lib/basic/src/commonMain/sqldelight/databases/1.db` fixture
+represents the schema before the network columns were added. It contains
+no wallet records. Migration verification applies `1.sqm` to a copy and
+compares it with a fresh schema. The schema export task is
+`generateCommonMainSoraHistoryDatabaseSchema`.
+
+## Apple platforms
+
+The iOS sample requires iOS 15 or later and embeds the Basic framework.
+The default build targets ARM64 devices and the simulator architecture
+of the current Mac. On Apple silicon, compile both targets and link the
+test binaries with the following command.
+
+```sh
+./gradlew --warning-mode all compileKotlinIosArm64 compileKotlinIosSimulatorArm64 \
+  :lib:basic:linkDebugTestIosSimulatorArm64 \
+  :lib:fearlesswallet:linkDebugTestIosSimulatorArm64
+```
+
+Use `-PuniversalIos=true` when assembling an XCFramework or publishing
+for both Intel and Apple silicon simulators. Run simulator tests on a
+Mac matching the chosen architecture. The verification commands above
+do not publish packages.
