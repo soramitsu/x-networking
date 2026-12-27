@@ -323,7 +323,8 @@
     					"$(inherited)",
     					"@executable_path/Frameworks",
     				);
-    				OTHER_LDFLAGS = (
+				LM_FORCE_LINK_GENERATION = YES;
+				OTHER_LDFLAGS = (
     					"$(inherited)",
     					"-framework",
 						basic,
@@ -351,7 +352,8 @@
     					"$(inherited)",
     					"@executable_path/Frameworks",
     				);
-    				OTHER_LDFLAGS = (
+				LM_FORCE_LINK_GENERATION = YES;
+				OTHER_LDFLAGS = (
     					"$(inherited)",
     					"-framework",
 						basic,

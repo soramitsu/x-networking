@@ -5,7 +5,11 @@ import app.cash.sqldelight.gradle.SqlDelightSourceFolderImpl
 import app.cash.sqldelight.gradle.SqlDelightTask
 import app.cash.sqldelight.gradle.SqlDelightWorkerTask
 import app.cash.sqldelight.gradle.VerifyMigrationTask
+import org.jetbrains.kotlin.gradle.plugin.mpp.DisableCacheInKotlinVersion
+import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeCacheApi
+import org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType
 import org.jetbrains.kotlin.gradle.plugin.mpp.apple.XCFramework
+import org.jetbrains.kotlin.konan.target.KonanTarget
 
 plugins {
     kotlin("multiplatform")
@@ -41,7 +45,7 @@ val coroutineVersion = providers.gradleProperty("coroutineVersion").get()
 val ktorVersion = providers.gradleProperty("ktorVersion").get()
 val sqlDelightVersion = providers.gradleProperty("sqlDelightVersion").get()
 
-@OptIn(org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class)
+@OptIn(org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class, KotlinNativeCacheApi::class)
 kotlin {
     applyDefaultHierarchyTemplate()
     compilerOptions {
@@ -76,6 +80,12 @@ kotlin {
             xcf.add(this)
         }
         it.binaries.all {
+            if (target.konanTarget == KonanTarget.IOS_SIMULATOR_ARM64 && buildType == NativeBuildType.DEBUG) {
+                disableNativeCache(
+                    version = DisableCacheInKotlinVersion.`2_5_0`,
+                    reason = "Xcode 27.2 misidentifies Kotlin/Native prebuilt archive members as Swift modules, losing debug lines."
+                )
+            }
             linkerOpts("-lsqlite3")
         }
     }

@@ -64,3 +64,21 @@ Use `-PuniversalIos=true` when assembling an XCFramework or publishing
 for both Intel and Apple silicon simulators. Run simulator tests on a
 Mac matching the chosen architecture. The verification commands above
 do not publish packages.
+
+### Simulator debugging
+
+With Xcode 27.2, the prebuilt Kotlin/Native 2.5.0 simulator archives
+produce invalid debug map entries. The resulting dSYM can omit source
+lines for the Kotlin standard library. The libraries use Kotlin’s
+[version-specific cache setting](https://kotlinlang.org/docs/whatsnew2320.html#new-dsl-for-disabling-compilation-cache)
+for ARM64 simulator Debug binaries. Linking these binaries takes longer.
+Device builds, Release builds and Gradle’s task cache are unchanged.
+
+When upgrading Kotlin or Xcode, compare a freshly linked test binary
+with and without the workaround. Check the link log, verify the dSYM
+with `xcrun dwarfdump --verify` and confirm that `--debug-line` includes
+the test files and Kotlin standard library sources.
+
+The iOS sample runs App Intents metadata extraction even when Xcode
+finds no framework dependency. This adds a metadata scan and keeps
+the sample free of unused frameworks.
