@@ -30,7 +30,12 @@ Kotlin 2.5 needs newer Kotlin/Native libraries than those shipped with
 SQLDelight 1.5. Recompile clients that use Basic’s driver or generated
 queries against SQLDelight 2.4.1. Import `app.cash.sqldelight.db.SqlDriver`
 for the return type of `DatabaseDriverFactory.createDriver()`. The existing
-`historyDatabase.db` name, schema and migration are unchanged. Use a new
+`historyDatabase.db` file upgrades in place. Schema 3 keeps separate
+transfers, parameters and cursors for each account and network. The
+migration preserves the owner recorded for each transfer and drops
+orphaned parameters. Cache entries already overwritten by the old
+schema must be fetched again. Code using generated `ExtrinsicParam`
+objects or queries must supply the account and network. Use a new
 library version for distribution because these database APIs changed.
 
 Basic registers SQLDelight’s compiler and migration tasks directly. When
@@ -38,7 +43,7 @@ upgrading SQLDelight, keep the plugin and runtime versions aligned and
 run `generateSqlDelightInterface` and `verifySqlDelightMigration` together.
 The empty `lib/basic/src/commonMain/sqldelight/databases/1.db` fixture
 represents the schema before the network columns were added. It contains
-no wallet records. Migration verification applies `1.sqm` to a copy and
+no wallet records. Migration verification applies `1.sqm` and `2.sqm` to a copy and
 compares it with a fresh schema. The schema export task is
 `generateCommonMainSoraHistoryDatabaseSchema`.
 

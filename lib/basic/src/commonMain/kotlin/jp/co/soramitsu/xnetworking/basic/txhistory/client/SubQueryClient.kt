@@ -72,8 +72,6 @@ class SubQueryClient<T, R> constructor(
         )
     }
 
-    private lateinit var curSignerInfo: SignerInfo
-
     @Throws(
         CancellationException::class,
         IllegalArgumentException::class
@@ -86,7 +84,6 @@ class SubQueryClient<T, R> constructor(
         filter: ((R) -> Boolean)? = null
     ): TxHistoryResult<R> {
         require(page >= 1) { "Page value must >= 1" }
-        curSignerInfo = historyDatabase.getSignerInfo(address, networkName)
         var error = if (page == 1L) {
             try {
                 loadInfo(address = address, networkName = networkName, url = url)
@@ -143,21 +140,21 @@ class SubQueryClient<T, R> constructor(
         return if (extrinsics.size.toLong() >= pageSize) {
             buildResultHistoryInfo(false, extrinsics)
         } else {
-            if (curSignerInfo.endReached) {
+            val signer = historyDatabase.getSignerInfo(address, networkName)
+            if (signer.endReached) {
                 buildResultHistoryInfo(true, extrinsics)
             } else {
-                loadInfo(curSignerInfo.oldCursor.orEmpty(), address, networkName, url)
+                val updated = loadInfo(signer.oldCursor.orEmpty(), address, networkName, url)
                 val moreCount = pageSize - extrinsics.size
                 val moreExtrinsics =
                     historyDatabase.getExtrinsics(address, networkName, dbOffset, moreCount)
-                dbOffset += moreExtrinsics.size
-                buildResultHistoryInfo(curSignerInfo.endReached, extrinsics + moreExtrinsics)
+                buildResultHistoryInfo(updated.endReached, extrinsics + moreExtrinsics)
             }
         }
     }
 
     @Throws(SoramitsuNetworkException::class, CancellationException::class)
-    private suspend fun loadInfo(cursor: String = "", address: String, networkName: String, url: String) {
+    private suspend fun loadInfo(cursor: String = "", address: String, networkName: String, url: String): SignerInfo {
         val request = SubQueryRequest(
             query = historyRequest,
             variables = txHistoryGraphQLVariables(
@@ -174,20 +171,13 @@ class SubQueryClient<T, R> constructor(
         )
         val decoded = networkClient.json.decodeFromString(deserializationStrategy, response)
         val infoDecoded = jsonToHistoryInfo.invoke(decoded, address)
-        val info =
-            historyDatabase.insertExtrinsics(address, networkName, infoDecoded)
-        curSignerInfo = SignerInfo(
-            signAddress = address,
-            networkName = networkName,
-            topTime = max(info.topTime, curSignerInfo.topTime),
-            oldTime = if (curSignerInfo.oldTime == 0L) info.oldTime else min(
-                info.oldTime,
-                curSignerInfo.oldTime
-            ),
-            endReached = info.endReached || curSignerInfo.endReached,
-            oldCursor = if (info.endReached || curSignerInfo.oldCursor.isNullOrEmpty() || info.oldTime < curSignerInfo.oldTime) info.oldCursor else curSignerInfo.oldCursor
-        )
-        historyDatabase.insertSignerInfo(curSignerInfo)
+        if (!infoDecoded.endReached && (infoDecoded.endCursor.isNullOrBlank() || infoDecoded.endCursor == cursor)) {
+            throw SoramitsuNetworkException("History cursor did not advance", null, "Invalid page info")
+        }
+        val info = historyDatabase.insertExtrinsics(address, networkName, infoDecoded)
+        val updated = historyDatabase.getSignerInfo(address, networkName).mergePage(info, cursor)
+        historyDatabase.insertSignerInfo(updated)
+        return updated
     }
 
     private fun buildResultHistoryInfo(
@@ -196,12 +186,12 @@ class SubQueryClient<T, R> constructor(
     ): TxHistoryInfo {
         val mapped = extrinsics.map { extrinsic ->
             if (extrinsic.batch.not()) {
-                val params = historyDatabase.getExtrinsicParams(extrinsic.txHash)
+                val params = historyDatabase.getExtrinsicParams(extrinsic)
                 HistoryMapper.mapParams(extrinsic, params)
             } else {
-                val nestedExtrinsics = historyDatabase.getExtrinsicNested(extrinsic.txHash)
+                val nestedExtrinsics = historyDatabase.getExtrinsicNested(extrinsic)
                 val nestedMapped = nestedExtrinsics.map {
-                    val nestedParams = historyDatabase.getExtrinsicParams(it.txHash)
+                    val nestedParams = historyDatabase.getExtrinsicParams(it)
                     HistoryMapper.mapItemNested(it, nestedParams)
                 }
                 HistoryMapper.mapItems(extrinsic, nestedMapped)
@@ -209,4 +199,22 @@ class SubQueryClient<T, R> constructor(
         }
         return TxHistoryInfo("", endReached, mapped)
     }
+}
+
+// Several transfers can share a block timestamp. A continuation advances by cursor,
+// whereas a refresh of page one must preserve the deepest cached page.
+internal fun SignerInfo.mergePage(page: SignerInfo, requestedCursor: String): SignerInfo {
+    val continuation = requestedCursor.isNotEmpty() && requestedCursor == oldCursor
+    val advance = continuation || oldCursor.isNullOrEmpty() || page.endReached ||
+        (page.oldTime > 0 && page.oldTime < oldTime)
+    return copy(
+        topTime = max(page.topTime, topTime),
+        oldTime = when {
+            oldTime == 0L -> page.oldTime
+            page.oldTime == 0L -> oldTime
+            else -> min(page.oldTime, oldTime)
+        },
+        endReached = page.endReached || endReached,
+        oldCursor = if (advance) page.oldCursor else oldCursor,
+    )
 }
