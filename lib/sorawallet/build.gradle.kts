@@ -7,7 +7,7 @@ plugins {
     kotlin("plugin.serialization")
 }
 
-val libVersion: String by project
+val libVersion = providers.gradleProperty("libVersion").get()
 
 group = "jp.co.soramitsu.xnetworking"
 version = libVersion
@@ -40,9 +40,9 @@ publishing {
     }
 }
 
-val coroutineVersion: String by project
-val ktorVersion: String by project
-val sqlDelightVersion: String by project
+val coroutineVersion = providers.gradleProperty("coroutineVersion").get()
+val ktorVersion = providers.gradleProperty("ktorVersion").get()
+val sqlDelightVersion = providers.gradleProperty("sqlDelightVersion").get()
 
 @OptIn(org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class)
 kotlin {
@@ -72,12 +72,12 @@ kotlin {
     }
 
     sourceSets {
-        val commonMain by getting {
+        named("commonMain") {
             dependencies {
                 api(project(":lib:basic"))
-                implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.0")
+                implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
 
-                implementation ("org.jetbrains.kotlinx:kotlinx-coroutines-core:$coroutineVersion")
+                implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:$coroutineVersion")
 
                 implementation("io.ktor:ktor-client-core:$ktorVersion")
                 implementation("io.ktor:ktor-serialization-kotlinx-json:$ktorVersion")
@@ -88,18 +88,18 @@ kotlin {
                 //implementation("com.ionspin.kotlin:bignum:0.3.6")
                 implementation("com.squareup.sqldelight:runtime:$sqlDelightVersion")
 
-                implementation("com.russhwolf:multiplatform-settings:1.0.0")
-                implementation("com.russhwolf:multiplatform-settings-serialization:1.0.0")
+                implementation("com.russhwolf:multiplatform-settings:1.3.0")
+                implementation("com.russhwolf:multiplatform-settings-serialization:1.3.0")
             }
         }
-        val commonTest by getting {
+        named("commonTest") {
             dependencies {
                 implementation(kotlin("test"))
                 implementation("io.ktor:ktor-client-mock:$ktorVersion")
                 implementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:$coroutineVersion")
             }
         }
-        val androidMain by getting {
+        named("androidMain") {
             dependencies {
                 implementation("io.ktor:ktor-client-okhttp:$ktorVersion")
                 implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:$coroutineVersion")
@@ -107,7 +107,7 @@ kotlin {
             }
         }
 
-        val iosMain by getting {
+        named("iosMain") {
             dependencies {
                 implementation("io.ktor:ktor-client-darwin:$ktorVersion")
                 implementation("com.squareup.sqldelight:native-driver:$sqlDelightVersion")
@@ -115,35 +115,32 @@ kotlin {
         }
     }
 
-    task("testClasses")
+    tasks.register("testClasses")
 }
 
 android {
     namespace = "jp.co.soramitsu.xnetworking.sorawallet"
-    compileSdk = 34
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
     defaultConfig {
         minSdk = 26
     }
-    android {
-        namespace = "jp.co.soramitsu.xnetworking.sorawallet"
-        compileSdk = 34
-        defaultConfig {
-            minSdk = 26
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
         }
-        buildTypes {
-            release {
-                isMinifyEnabled = false
-                proguardFiles(
-                    getDefaultProguardFile("proguard-android-optimize.txt"),
-                    "proguard-rules.pro"
-                )
-            }
-        }
-        publishing {
-            singleVariant("release") {
-                withSourcesJar()
-                withJavadocJar()
-            }
+    }
+    publishing {
+        singleVariant("release") {
+            withSourcesJar()
+            withJavadocJar()
         }
     }
 }

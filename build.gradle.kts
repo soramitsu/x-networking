@@ -1,8 +1,10 @@
 plugins {
     //trick: for the same plugin versions in all sub-modules
-    id("com.android.application").version("8.7.2").apply(false)
-    id("com.android.library").version("8.7.2").apply(false)
+    id("com.android.application").version("9.5.3").apply(false)
+    id("com.android.library").version("9.5.3").apply(false)
     id("com.squareup.sqldelight").version("1.5.5").apply(false)
+    // SQLDelight 1.5.5 ships Kotlin/Native libraries built with Kotlin 1.5.31.
+    // Keep 2.4 until a SQLDelight major upgrade can change the public driver API.
     kotlin("android").version("2.4.21").apply(false)
     kotlin("plugin.compose").version("2.4.21").apply(false)
     kotlin("multiplatform").version("2.4.21").apply(false)
