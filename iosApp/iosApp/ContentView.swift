@@ -1,11 +1,9 @@
 import SwiftUI
-import lib
+import basic
 
 struct ContentView: View {
-	let greet = Greeting().greet()
-
 	var body: some View {
-		Text(greet)
+		Text("x-networking (\(ActualInfoKt.platform()))")
 	}
 }
 

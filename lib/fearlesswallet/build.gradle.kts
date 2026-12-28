@@ -1,29 +1,23 @@
+import org.jetbrains.kotlin.gradle.plugin.mpp.DisableCacheInKotlinVersion
+import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeCacheApi
+import org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType
 import org.jetbrains.kotlin.gradle.plugin.mpp.apple.XCFramework
+import org.jetbrains.kotlin.konan.target.KonanTarget
 
 plugins {
     kotlin("multiplatform")
-    id("com.android.library")
+    id("com.android.kotlin.multiplatform.library")
+    id("com.android.lint")
     id("maven-publish")
     kotlin("plugin.serialization")
 }
 
-val libVersion: String by project
+val libVersion = providers.gradleProperty("libVersion").get()
 
 group = "jp.co.soramitsu.xnetworking"
 version = libVersion
 
 publishing {
-    publications {
-        register<MavenPublication>("release") {
-            groupId = "jp.co.soramitsu.xnetworking"
-            artifactId = "fearlesswallet"
-            version = libVersion
-
-            afterEvaluate {
-                from(components["release"])
-            }
-        }
-    }
     repositories {
         maven {
             name = "scnRepo"
@@ -35,142 +29,92 @@ publishing {
         }
         maven {
             name = "scnRepoLocal"
-            url = uri("${project.buildDir}/scnrepo")
+            url = layout.buildDirectory.dir("scnrepo").get().asFile.toURI()
         }
     }
 }
 
-val coroutineVersion: String by project
-val ktorVersion: String by project
-val sqlDelightVersion: String by project
+val coroutineVersion = providers.gradleProperty("coroutineVersion").get()
+val ktorVersion = providers.gradleProperty("ktorVersion").get()
 
-@OptIn(org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class)
+@OptIn(org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class, KotlinNativeCacheApi::class)
 kotlin {
-    targetHierarchy.default()
+    applyDefaultHierarchyTemplate()
+    compilerOptions {
+        freeCompilerArgs.add("-Xexpect-actual-classes")
+    }
     val xcf = XCFramework()
 
-    androidTarget {
-        compilations.all {
-            kotlinOptions {
-                jvmTarget = "1.8"
+    android {
+        namespace = "jp.co.soramitsu.xnetworking.fearlesswallet"
+        compileSdk {
+            version = release(37) {
+                minorApiLevel = 1
             }
         }
-        publishAllLibraryVariants()
+        minSdk = 26
+        withHostTest {}
+        compilerOptions {
+            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_1_8)
+        }
     }
 
-    listOf(
-        iosX64(),
-        iosArm64(),
-        iosSimulatorArm64()
-    ).forEach {
+    // Match the simulator to the host. Release jobs can also request a universal XCFramework.
+    val universal = providers.gradleProperty("universalIos").map(String::toBoolean).getOrElse(false)
+    val intel = System.getProperty("os.arch") in setOf("x86_64", "amd64")
+    buildList {
+        add(iosArm64())
+        if (intel || universal) add(iosX64())
+        if (!intel || universal) add(iosSimulatorArm64())
+    }.forEach {
         it.binaries.framework {
             baseName = "fearlesswallet"
             xcf.add(this)
-            export(project(":lib:basic"))
+            export(project.dependencies.project(":lib:basic"))
         }
-        it.compilations.forEach { knc ->
-            knc.kotlinOptions.freeCompilerArgs += arrayOf("-linker-options", "-lsqlite3")
+        it.binaries.all {
+            if (target.konanTarget == KonanTarget.IOS_SIMULATOR_ARM64 && buildType == NativeBuildType.DEBUG) {
+                disableNativeCache(
+                    version = DisableCacheInKotlinVersion.`2_5_0`,
+                    reason = "Xcode 27.2 misidentifies Kotlin/Native prebuilt archive members as Swift modules, losing debug lines."
+                )
+            }
+            linkerOpts("-lsqlite3")
         }
     }
 
     sourceSets {
-        val commonMain by getting {
+        named("commonMain") {
             dependencies {
-                api(project(":lib:basic"))
-                implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.0")
+                api(project.dependencies.project(":lib:basic"))
+                implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
 
-                implementation ("org.jetbrains.kotlinx:kotlinx-coroutines-core:$coroutineVersion")
+                implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:$coroutineVersion")
 
                 implementation("io.ktor:ktor-client-core:$ktorVersion")
                 implementation("io.ktor:ktor-serialization-kotlinx-json:$ktorVersion")
-                //implementation("io.ktor:ktor-client-json:$ktorVersion")
                 implementation("io.ktor:ktor-client-content-negotiation:$ktorVersion")
                 implementation("io.ktor:ktor-client-logging:$ktorVersion")
-
-                //implementation("com.ionspin.kotlin:bignum:0.3.6")
-                implementation("com.squareup.sqldelight:runtime:$sqlDelightVersion")
-
-                implementation("com.russhwolf:multiplatform-settings:1.0.0")
-                implementation("com.russhwolf:multiplatform-settings-serialization:1.0.0")
             }
         }
-        val commonTest by getting {
+        named("commonTest") {
             dependencies {
                 implementation(kotlin("test"))
                 implementation("io.ktor:ktor-client-mock:$ktorVersion")
                 implementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:$coroutineVersion")
             }
         }
-        val androidMain by getting {
+        named("androidMain") {
             dependencies {
                 implementation("io.ktor:ktor-client-okhttp:$ktorVersion")
                 implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:$coroutineVersion")
-                implementation("com.squareup.sqldelight:android-driver:$sqlDelightVersion")
             }
         }
-        val androidUnitTest by getting
 
-        val iosX64Main by getting
-        val iosArm64Main by getting
-        val iosSimulatorArm64Main by getting
-        val iosMain by getting {
-            dependsOn(commonMain)
+        named("iosMain") {
             dependencies {
                 implementation("io.ktor:ktor-client-darwin:$ktorVersion")
-                implementation("com.squareup.sqldelight:native-driver:$sqlDelightVersion")
-            }
-            iosX64Main.dependsOn(this)
-            iosArm64Main.dependsOn(this)
-            iosSimulatorArm64Main.dependsOn(this)
-        }
-
-        val iosX64Test by getting
-        val iosArm64Test by getting
-        val iosSimulatorArm64Test by getting
-        val iosTest by getting {
-            dependsOn(commonTest)
-            iosX64Test.dependsOn(this)
-            iosArm64Test.dependsOn(this)
-            iosSimulatorArm64Test.dependsOn(this)
-        }
-    }
-
-    task("testClasses")
-}
-
-android {
-    namespace = "jp.co.soramitsu.xnetworking.fearlesswallet"
-    compileSdk = 34
-    defaultConfig {
-        minSdk = 26
-    }
-    android {
-        namespace = "jp.co.soramitsu.xnetworking.fearlesswallet"
-        compileSdk = 34
-        defaultConfig {
-            minSdk = 26
-        }
-        buildTypes {
-            release {
-                isMinifyEnabled = false
-                proguardFiles(
-                    getDefaultProguardFile("proguard-android-optimize.txt"),
-                    "proguard-rules.pro"
-                )
-            }
-        }
-        publishing {
-            singleVariant("release") {
-                withSourcesJar()
-                withJavadocJar()
             }
         }
     }
 }
-
-tasks.register<Copy>("copyiOSTestResources") {
-    from("src/iosTest/resources")
-    into("build/bin/iosX64/debugTest/resources")
-}
-
-tasks.findByName("iosX64Test")!!.dependsOn("copyiOSTestResources")

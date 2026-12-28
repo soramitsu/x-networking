@@ -12,12 +12,14 @@ class HistoryDatabaseProvider(private val databaseDriverFactory: DatabaseDriverF
     }
 }
 
-internal class HistoryDatabase(databaseDriverFactory: DatabaseDriverFactory) {
-    private val db = SoraHistoryDatabase(databaseDriverFactory.createDriver())
+internal class HistoryDatabase(db: SoraHistoryDatabase) {
+    constructor(factory: DatabaseDriverFactory) : this(SoraHistoryDatabase(factory.createDriver()))
+
     private val dbQuery = db.soraHistoryDatabaseQueries
 
     internal fun clearDatabase() {
         dbQuery.transaction {
+            dbQuery.removeAllExtrinsicParams()
             dbQuery.removeAllExtrinsics()
             dbQuery.removeAllSignerInfo()
         }
@@ -25,6 +27,7 @@ internal class HistoryDatabase(databaseDriverFactory: DatabaseDriverFactory) {
 
     internal fun clearAddressData(signAddress: String, networkName: String) {
         dbQuery.transaction {
+            dbQuery.removeExtrinsicParams(signAddress, networkName)
             dbQuery.removeExtrinsics(signAddress, networkName)
             dbQuery.removeSignerInfo(signAddress, networkName)
         }
@@ -64,12 +67,12 @@ internal class HistoryDatabase(databaseDriverFactory: DatabaseDriverFactory) {
         return dbQuery.selectExtrinsic(txHash, signAddress, networkName).executeAsOneOrNull()
     }
 
-    internal fun getExtrinsicParams(extrinsicHash: String): List<ExtrinsicParam> {
-        return dbQuery.selectExtrinsicParams(extrinsicHash).executeAsList()
+    internal fun getExtrinsicParams(extrinsic: Extrinsics): List<ExtrinsicParam> {
+        return dbQuery.selectExtrinsicParams(extrinsic.txHash, extrinsic.signAddress, extrinsic.networkName).executeAsList()
     }
 
-    internal fun getExtrinsicNested(extrinsicHash: String): List<Extrinsics> {
-        return dbQuery.selectExtrinsicsNested(extrinsicHash).executeAsList()
+    internal fun getExtrinsicNested(extrinsic: Extrinsics): List<Extrinsics> {
+        return dbQuery.selectExtrinsicsNested(extrinsic.txHash, extrinsic.signAddress, extrinsic.networkName).executeAsList()
     }
 
     internal fun insertExtrinsics(
@@ -80,6 +83,9 @@ internal class HistoryDatabase(databaseDriverFactory: DatabaseDriverFactory) {
         dbQuery.transaction {
             response.items.forEach { historyResponseItem ->
                 val time = historyResponseItem.timestamp.toLong()
+                // SQLite drivers may have foreign key cascades disabled. Drop stale fields and batch members explicitly.
+                dbQuery.removeTransactionParams(signAddress, networkName, historyResponseItem.id)
+                dbQuery.removeNestedExtrinsics(signAddress, networkName, historyResponseItem.id)
                 dbQuery.insertExtrinsic(
                     txHash = historyResponseItem.id,
                     signAddress = signAddress,
@@ -98,7 +104,9 @@ internal class HistoryDatabase(databaseDriverFactory: DatabaseDriverFactory) {
                         dbQuery.insertExtrinsicParam(
                             historyResponseItem.id,
                             it.paramName,
-                            it.paramValue
+                            it.paramValue,
+                            signAddress,
+                            networkName,
                         )
                     }
                 }
@@ -123,6 +131,8 @@ internal class HistoryDatabase(databaseDriverFactory: DatabaseDriverFactory) {
                                 hash,
                                 nested.paramName,
                                 nested.paramValue,
+                                signAddress,
+                                networkName,
                             )
                         }
                     }

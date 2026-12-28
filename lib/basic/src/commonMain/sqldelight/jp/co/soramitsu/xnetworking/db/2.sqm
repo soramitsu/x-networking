@@ -1,0 +1,58 @@
+ALTER TABLE ExtrinsicParam RENAME TO ExtrinsicParamV2;
+ALTER TABLE Extrinsics RENAME TO ExtrinsicsV2;
+ALTER TABLE SignerInfo RENAME TO SignerInfoV2;
+
+CREATE TABLE Extrinsics (
+    txHash TEXT NOT NULL,
+    signAddress TEXT NOT NULL,
+    blockHash TEXT,
+    module TEXT NOT NULL,
+    method TEXT NOT NULL,
+    networkFee TEXT NOT NULL,
+    timestamp INTEGER NOT NULL DEFAULT 0,
+    success INTEGER NOT NULL DEFAULT 0,
+    batch INTEGER NOT NULL DEFAULT 0,
+    parentHash TEXT,
+    networkName TEXT NOT NULL DEFAULT "",
+    PRIMARY KEY (txHash, signAddress, networkName)
+);
+
+CREATE TABLE ExtrinsicParam (
+    extrinsicHash TEXT NOT NULL,
+    paramName TEXT NOT NULL,
+    paramValue TEXT NOT NULL,
+    signAddress TEXT NOT NULL,
+    networkName TEXT NOT NULL,
+    PRIMARY KEY (extrinsicHash, signAddress, networkName, paramName),
+    FOREIGN KEY (extrinsicHash, signAddress, networkName)
+        REFERENCES Extrinsics(txHash, signAddress, networkName) ON UPDATE NO ACTION ON DELETE CASCADE
+);
+
+CREATE TABLE SignerInfo (
+    signAddress TEXT NOT NULL,
+    topTime INTEGER NOT NULL DEFAULT 0,
+    oldTime INTEGER NOT NULL DEFAULT 0,
+    oldCursor TEXT,
+    endReached INTEGER NOT NULL DEFAULT 0,
+    networkName TEXT NOT NULL DEFAULT "",
+    PRIMARY KEY (signAddress, networkName)
+);
+
+INSERT INTO Extrinsics(txHash, signAddress, blockHash, module, method, networkFee, timestamp, success, batch, parentHash, networkName)
+SELECT txHash, signAddress, blockHash, module, method, networkFee, timestamp, success, batch, parentHash, networkName
+FROM ExtrinsicsV2;
+
+-- Old drivers could leave orphaned parameters. Only migrate rows with a known owner.
+INSERT INTO ExtrinsicParam(extrinsicHash, paramName, paramValue, signAddress, networkName)
+SELECT p.extrinsicHash, p.paramName, p.paramValue, e.signAddress, e.networkName
+FROM ExtrinsicParamV2 AS p INNER JOIN ExtrinsicsV2 AS e ON e.txHash = p.extrinsicHash;
+
+INSERT INTO SignerInfo(signAddress, topTime, oldTime, oldCursor, endReached, networkName)
+SELECT signAddress, topTime, oldTime, oldCursor, endReached, networkName FROM SignerInfoV2;
+
+DROP TABLE ExtrinsicParamV2;
+DROP TABLE ExtrinsicsV2;
+DROP TABLE SignerInfoV2;
+
+CREATE INDEX historyByAccount ON Extrinsics(signAddress, networkName, parentHash, timestamp DESC, txHash);
+CREATE INDEX paramsByAccount ON ExtrinsicParam(signAddress, networkName, extrinsicHash);

@@ -1,8 +1,8 @@
 package jp.co.soramitsu.xnetworking.basic.dbengine
 
 import android.content.Context
-import com.squareup.sqldelight.android.AndroidSqliteDriver
-import com.squareup.sqldelight.db.SqlDriver
+import app.cash.sqldelight.driver.android.AndroidSqliteDriver
+import app.cash.sqldelight.db.SqlDriver
 import jp.co.soramitsu.xnetworking.db.SoraHistoryDatabase
 
 actual class DatabaseDriverFactory(private val context: Context) {
